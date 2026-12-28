@@ -4,5 +4,3 @@ local.properties
 *.jks
 *.keystore
 immagini/
-*.pfx
-*.apk

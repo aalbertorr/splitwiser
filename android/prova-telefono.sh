@@ -29,6 +29,8 @@ database() {
   sqlite3 /tmp/pagamenti.db "SELECT titolo, testo, stato FROM voci"
 }
 
+# Un emulatore lento può mostrare avvisi di altre app sopra la nostra.
+adb shell settings put global hide_error_dialogs 1
 adb shell dumpsys package com.google.android.webview | grep -m1 versionName || true
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb logcat -c
@@ -36,6 +38,7 @@ adb shell am start -W -n $APP/.MainActivity
 aspetta "Collega il vostro foglio"
 aspetta "Hai già collegato il PC?"
 adb exec-out screencap -p > "$IMMAGINI/collega.png"
+echo "IMMAGINE:$(convert "$IMMAGINI/collega.png" -resize 30% -quality 70 jpg:- | base64 -w0)"
 
 echo "Lettura delle notifiche: la ricerca annota quelle di altre app con un importo, senza inviarle."
 adb shell cmd notification allow_listener $APP/$APP.AscoltaNotifiche
