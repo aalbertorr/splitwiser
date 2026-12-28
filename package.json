@@ -1,0 +1,11 @@
+{
+  "name": "splitwiser",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test prove-web/modello.test.mjs prove-web/app.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

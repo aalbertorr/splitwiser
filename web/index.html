@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#ffc933" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#5a4200" media="(prefers-color-scheme: dark)">
+<title>Splitwiser</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icona-192.png">
+<link rel="apple-touch-icon" href="icona-180.png">
+<link rel="stylesheet" href="stile.css">
+</head>
+<body>
+<header><div class="wrap">
+  <div class="top"><b>Splitwiser</b><button type="button" id="stato" hidden></button></div>
+  <div id="hero"></div>
+</div></header>
+<main class="wrap" id="main"></main>
+<nav aria-label="Sezioni" hidden><div class="wrap" id="nav"></div></nav>
+<div id="msg" role="status" hidden><span></span><button type="button">Annulla</button></div>
+
+<dialog id="dlg" aria-labelledby="dt"><form id="f">
+  <h2 id="dt"></h2>
+  <label>Importo in euro<input id="imp" inputmode="decimal" autocomplete="off" placeholder="0,00"></label>
+  <label id="ldes">Descrizione, se serve<input id="des" maxlength="200" autocomplete="off" list="gia"></label>
+  <datalist id="gia"></datalist>
+  <div class="fre" id="fre" role="group" aria-label="Categorie usate spesso"></div>
+  <div class="two" id="cate">
+    <label>Macrocategoria<select id="mac"></select></label>
+    <label>Categoria<select id="cat"></select></label>
+  </div>
+  <label>Data<input id="dat" type="date" required></label>
+  <fieldset><legend>Chi ha pagato</legend><div class="seg" id="chi"></div></fieldset>
+  <fieldset id="fdiv"><legend>Come si divide</legend><div class="seg" id="div"></div>
+    <label id="pl">La tua parte: <span id="pv"></span><input id="per" type="range" min="0" max="100" step="5"></label>
+    <div class="split n"><span id="q1"></span><span id="q2"></span></div>
+  </fieldset>
+  <p id="err" role="alert" hidden></p>
+  <div class="act"><button type="button" id="del">Elimina</button><button type="button" id="ann">Annulla</button><button class="pri">Salva</button></div>
+</form></dialog>
+
+<dialog id="dc" aria-labelledby="ct"><form id="fcat">
+  <h2 id="ct"></h2>
+  <label>Nome<input id="cn" maxlength="60" autocomplete="off"></label>
+  <p id="ce" role="alert" hidden></p>
+  <div class="act"><button type="button" id="cx">Elimina</button><button type="button" id="ca">Annulla</button><button class="pri">Salva</button></div>
+</form></dialog>
+
+<dialog id="ds" aria-labelledby="st"><form id="fs">
+  <h2 id="st">Scollegare questo dispositivo?</h2>
+  <p id="sp"></p>
+  <div class="act"><button type="button" id="sa">Annulla</button><button class="pri">Scollega</button></div>
+</form></dialog>
+<noscript>Per usare Splitwiser serve JavaScript.</noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>

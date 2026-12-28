@@ -1,0 +1,181 @@
+// Prova l'app in un browser vero contro lo script del foglio simulato.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { creaFoglio, serviApp } from './finto-foglio.mjs';
+
+const EXEC = 'https://script.google.com/macros/s/prova/exec';
+
+async function dispositivo(browser, url, foglio, chiave, opzioni = {}) {
+  const contesto = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'it-IT', timezoneId: 'Europe/Rome', ...opzioni });
+  const rete = { attiva: true, perdiRisposta: false, chiamate: 0 };
+  await contesto.route('https://script.google.com/**', async (r) => {
+    rete.chiamate++;
+    if (!rete.attiva) return r.abort();
+    const testo = foglio.rispondi(r.request().postData());
+    if (rete.perdiRisposta) return r.abort();
+    return r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: testo });
+  });
+  const p = await contesto.newPage();
+  const errori = [];
+  p.on('pageerror', (e) => errori.push(e.message));
+  p.on('console', (m) => { if (m.type() === 'error' && !/ERR_FAILED|Failed to load/.test(m.text())) errori.push(m.text()); });
+  await p.goto(url);
+  await p.fill('#ind', EXEC);
+  await p.fill('#key', chiave);
+  await p.click('#bc');
+  await p.waitForSelector('#nav button');
+  return { p, rete, errori, contesto };
+}
+
+const fermo = (p) => p.waitForFunction(() => /^Aggiornato/.test(document.querySelector('#stato').textContent), null, { timeout: 15000 });
+async function aggiungi(p, importo, descrizione, altro = async () => {}) {
+  await p.click('nav [data-nuova]');
+  await p.fill('#imp', importo);
+  await p.fill('#des', descrizione);
+  await altro();
+  await p.click('#f .pri');
+  await p.waitForSelector('#msg:has-text("salvata")');
+}
+const righe = (foglio) => foglio.fogli.Spese.righe.slice(1).filter((r) => r?.[0]);
+
+test('app completa', async (t) => {
+  const server = await serviApp();
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const browser = await chromium.launch();
+  t.after(async () => { await browser.close(); server.close(); });
+  const foglio = creaFoglio();
+  const a = await dispositivo(browser, url, foglio, foglio.chiavi[0]);
+  const b = await dispositivo(browser, url, foglio, foglio.chiavi[1]);
+
+  await t.test('una spesa arriva al foglio e all\'altra persona, vista dal suo lato', async () => {
+    await aggiungi(a.p, '10,01', 'Cena', async () => {
+      await a.p.selectOption('#mac', 'Mangiare fuori');
+      await a.p.click('[data-div="x"]');
+    });
+    await fermo(a.p);
+    const [r] = righe(foglio);
+    assert.deepEqual([r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9]], ['Cena', 'Mangiare fuori', 'Ristorante', 10.01, 'Ada', 70, 7.01, 3]);
+    await b.p.click('#stato');
+    await b.p.waitForSelector('[data-spesa]');
+    assert.match(await b.p.textContent('summary'), /Devi a Ada\s*3,00/);
+    assert.match(await b.p.textContent('[data-spesa]'), /30% tu, 70% Ada/);
+    await b.p.click('[data-spesa]');
+    assert.match(await b.p.textContent('#pl'), /30%/);
+    await b.p.click('#ann');
+  });
+
+  await t.test('una descrizione già usata propone categoria e divisione', async () => {
+    await a.p.click('nav [data-nuova]');
+    await a.p.selectOption('#mac', 'Casa');
+    await a.p.click('#ann');
+    await a.p.click('nav [data-nuova]');
+    await a.p.fill('#des', 'cena');
+    assert.equal(await a.p.inputValue('#cat'), 'Ristorante');
+    assert.match(await a.p.textContent('#pl'), /70%/);
+    await a.p.click('#ann');
+  });
+
+  await t.test('senza rete l\'app si apre e le modifiche partono dopo', async () => {
+    await a.p.evaluate(() => navigator.serviceWorker.ready);
+    a.rete.attiva = false;
+    await aggiungi(a.p, '5', 'Offline');
+    await a.contesto.setOffline(true);
+    await a.p.reload();
+    await a.p.waitForSelector('[data-spesa]');
+    assert.match(await a.p.textContent('#main'), /Offline/);
+    assert.match(await a.p.textContent('#stato'), /1 da inviare/);
+    assert.equal(righe(foglio).length, 1);
+    a.rete.attiva = true;
+    await a.contesto.setOffline(false);
+    await a.p.click('#stato');
+    await fermo(a.p);
+    assert.equal(righe(foglio).length, 2);
+  });
+
+  await t.test('una risposta persa non crea doppioni', async () => {
+    a.rete.perdiRisposta = true;
+    await aggiungi(a.p, '7', 'Persa');
+    await a.p.waitForFunction(() => /non risponde/.test(document.querySelector('#stato').textContent));
+    a.rete.perdiRisposta = false;
+    await a.p.click('#stato');
+    await fermo(a.p);
+    assert.equal(righe(foglio).filter((r) => r[2] === 'Persa').length, 1);
+  });
+
+  await t.test('eliminare si può annullare, altrimenti arriva al foglio', async () => {
+    const elimina = async () => {
+      await a.p.click('[data-spesa]:has-text("Persa")');
+      await a.p.click('#del');
+    };
+    await elimina();
+    await a.p.click('#msg button');
+    await a.p.waitForSelector('[data-spesa]:has-text("Persa")');
+    await elimina();
+    await a.p.waitForSelector('[data-spesa]:has-text("Persa")', { state: 'detached' });
+    await fermo(a.p);
+    assert.equal(righe(foglio).find((r) => r[2] === 'Persa')[13], 'sì');
+  });
+
+  await t.test('un pagamento letto dal telefono si conferma', async () => {
+    foglio.rispondi(JSON.stringify({ chiave: foglio.chiavi[1], azione: 'pagamento', importo: '4,80 €', negozio: '<img src=x onerror=alert(1)>' }));
+    await a.p.click('#stato');
+    await a.p.click('[data-conferma]');
+    await a.p.click('#f .pri');
+    await a.p.waitForSelector('[data-conferma]', { state: 'detached' });
+    await fermo(a.p);
+    assert.equal(foglio.fogli['Da confermare'].righe[1][7], 'confermato');
+    assert.equal(righe(foglio).at(-1)[6], 'Bea');
+    assert.equal(await a.p.locator('main img').count(), 0);
+  });
+
+  await t.test('il rimborso azzera il saldo e non conta come spesa', async () => {
+    const prima = await a.p.textContent('h1');
+    await a.p.click('summary');
+    await a.p.click('[data-rimborso]');
+    await a.p.click('#f .pri');
+    await a.p.waitForFunction(() => /Siete pari/.test(document.querySelector('summary').textContent));
+    assert.equal(await a.p.textContent('h1'), prima);
+    await fermo(a.p);
+    await b.p.click('#stato');
+    await b.p.waitForFunction(() => /Siete pari/.test(document.querySelector('summary').textContent));
+  });
+
+  await t.test('categorie, percentuale predefinita, filtri e grafici', async () => {
+    await a.p.click('[data-pagina="impostazioni"]');
+    await a.p.click('[data-cvoce=\'["Mangiare fuori","Ristorante"]\']');
+    await a.p.fill('#cn', 'Trattoria "da Ugo"');
+    await a.p.click('#fcat .pri');
+    await a.p.click('[data-cmacro=""]');
+    await a.p.fill('#cn', 'Barca');
+    await a.p.click('#fcat .pri');
+    await a.p.waitForSelector('[data-cmacro="Barca"]');
+    await a.p.locator('#pre').fill('60');
+    await a.p.locator('#pre').dispatchEvent('change');
+    await fermo(a.p);
+    assert.equal(foglio.fogli.Impostazioni.righe[1][1], 60);
+    assert.equal(righe(foglio)[0][4], 'Trattoria "da Ugo"');
+    await a.p.click('[data-pagina="spese"]');
+    await a.p.selectOption('#filtro', JSON.stringify(['Mangiare fuori', 'Trattoria "da Ugo"']));
+    assert.ok(await a.p.locator('#lista [data-spesa]').count() >= 1);
+    await a.p.click('[data-pagina="grafici"]');
+    await a.p.click('[data-apri="Mangiare fuori"]');
+    assert.match(await a.p.textContent('.sub'), /Trattoria/);
+  });
+
+  await t.test('il collegamento copiato prepara un altro dispositivo; quello sbagliato non passa', async () => {
+    const c = await browser.newContext();
+    const p = await c.newPage();
+    const codice = Buffer.from(JSON.stringify([EXEC, foglio.chiavi[0]])).toString('base64url');
+    await p.goto(`${url}#collega=${codice}`);
+    await p.waitForFunction(() => document.querySelector('#ind')?.value);
+    assert.equal(await p.inputValue('#key'), foglio.chiavi[0]);
+    assert.doesNotMatch(p.url(), /collega/);
+    await p.fill('#ind', 'https://script.google.com.esempio.it/macros/s/x/exec');
+    await p.click('#bc');
+    assert.match(await p.textContent('#ec'), /deve iniziare/);
+  });
+
+  assert.equal(await a.p.evaluate(() => document.documentElement.scrollWidth), 390);
+  assert.deepEqual([...a.errori, ...b.errori], []);
+});
