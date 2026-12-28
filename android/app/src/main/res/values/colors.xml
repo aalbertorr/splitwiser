@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Gli stessi colori di web/stile.css. -->
+<resources>
+    <color name="icona_sfondo">#FFC933</color>
+    <color name="testata">#FFC933</color>
+    <color name="pannello">#FFFFFF</color>
+    <bool name="chiaro">true</bool>
+</resources>

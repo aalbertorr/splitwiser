@@ -5,6 +5,10 @@ import {
 } from './modello.js';
 import * as archivio from './archivio.js';
 
+// Presente solo dentro l'app Android: è android/.../Ponte.java.
+const telefono = window.SplitwiserAndroid;
+const PAGINA_PUBBLICA = 'https://aalbertorr.github.io/splitwiser/';
+
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const eur = (c) => (c / 100).toLocaleString('it-IT', { style: 'currency', currency: 'EUR', useGrouping: 'always' });
@@ -170,10 +174,38 @@ function paginaImpostazioni() {
       <button data-cmacro="${esc(m)}"><h3>${esc(m)}</h3></button></div><div class="chips">${cc.map((c) =>
         `<button data-cvoce="${esc(JSON.stringify([m, c]))}">${esc(c)}</button>`).join('')}
       <button class="add" data-cvoce="${esc(JSON.stringify([m, '']))}">Aggiungi categoria</button></div></div>`).join('')}</section>
-    <section class="col"><h2>Questo dispositivo</h2><p>Collegato al foglio come <b>${esc(D.persone[D.io])}</b>.</p>
+    ${sezionePagamenti()}<section class="col"><h2>Questo dispositivo</h2><p>Collegato al foglio come <b>${esc(D.persone[D.io])}</b>.</p>
       <button data-copia>Copia il collegamento per un altro tuo dispositivo</button>
       <p class="mut">Contiene la tua chiave segreta: non mandarlo ad altri.</p>
       <button data-scollega>Scollega questo dispositivo</button></section>`;
+}
+
+function sezionePagamenti() {
+  if (!telefono) return '';
+  const { accesso, ricerca, errore, versione, voci } = JSON.parse(telefono.pagamenti());
+  const quando = (ms) => new Date(ms).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return `<section class="col" id="gpay"><h2>Pagamenti Google Pay</h2>
+    ${accesso
+      ? '<p>Lettura attiva: quando paghi, il pagamento arriva in Casa tra quelli da confermare.</p>'
+      : `<p>Facoltativo: se dai l'accesso alle notifiche, i pagamenti fatti con il telefono arrivano da soli in Casa, da confermare. Vengono lette solo le notifiche di Google Wallet.</p>
+        <button class="pri" data-telefono="apriAccesso">Attiva la lettura</button>
+        <p class="mut">Se Android dice che l'impostazione è limitata: apri le informazioni dell'app, tocca i tre puntini in alto e scegli «Consenti impostazioni con limitazioni». Poi riprova.</p>
+        <button data-telefono="apriInformazioni">Informazioni dell'app</button>`}
+    ${errore ? `<p class="avv">Ultimo invio non riuscito: ${esc(errore)}</p>` : ''}
+    ${accesso ? `<details><summary>Notifiche lette</summary>
+      ${voci.map((v) => `<p style="margin-bottom:12px"><b>${esc(v.titolo)}</b><br>${esc(v.testo)}<br><span class="mut">${quando(v.quando)} · ${esc(v.stato)}${
+        v.importo ? ` · letto: ${esc(v.importo)}${v.negozio ? ` da ${esc(v.negozio)}` : ''}` : ''}</span></p>`).join('') || '<p class="mut">Nessuna, finora.</p>'}
+      <p class="mut">Un pagamento non compare? Avvia la ricerca e paga entro 10 minuti: qui vedrai anche le notifiche di altre app che contengono un importo. Restano sul telefono.</p>
+      <button data-telefono="cerca"${ricerca ? ' disabled' : ''}>${ricerca ? 'Ricerca attiva' : 'Cerca in tutte le app'}</button></details>` : ''}
+    <p class="mut">Versione ${esc(versione)}</p><button data-telefono="aggiorna">Scarica l'ultima versione</button></section>`;
+}
+
+/** Aggiorna la sezione quando si torna dalle impostazioni di Android. */
+function ridisegnaPagamenti() {
+  if (!$('gpay')) return;
+  const aperto = $('gpay').querySelector('details')?.open;
+  $('gpay').outerHTML = sezionePagamenti();
+  if (aperto && $('gpay').querySelector('details')) $('gpay').querySelector('details').open = true;
 }
 
 const PAGINE = { casa: paginaCasa, spese: paginaSpese, grafici: paginaGrafici, impostazioni: paginaImpostazioni };
@@ -237,6 +269,7 @@ function paginaCollega(dati) {
     <form id="fcol"><label>Indirizzo dello script, finisce con /exec<input id="ind" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(dati?.indirizzo || '')}"></label>
     <label>La tua chiave segreta<input id="key" type="password" autocomplete="off" value="${esc(dati?.chiave || '')}"></label>
     <p class="mut">La chiave è nel foglio, dal PC: menu Splitwiser, Mostra le chiavi. Usa quella con il tuo nome.</p>
+    ${telefono ? '<p class="mut">Hai già collegato il PC? Da lì apri Impostazioni, «Copia il collegamento», e incollalo qui nel primo campo.</p>' : ''}
     <p id="ec" role="alert" hidden></p><button class="pri" id="bc">Collega</button></form></section>`;
   $('ind').oninput = () => {
     const codice = codiceIn($('ind').value);
@@ -501,13 +534,18 @@ const AZIONI = {
   },
   freq: (v) => { F.toccata = true; scegliCategoria(...JSON.parse(v)); },
   copia: async () => {
-    const link = location.href.split('#')[0] + PREFISSO + scriviCodice(archivio.datiCollegamento());
+    const link = (telefono ? PAGINA_PUBBLICA : location.href.split('#')[0]) + PREFISSO + scriviCodice(archivio.datiCollegamento());
     try {
-      await navigator.clipboard.writeText(link);
+      if (telefono) telefono.copia(link);
+      else await navigator.clipboard.writeText(link);
       messaggio('Copiato. Aprilo o incollalo sull\'altro dispositivo.');
     } catch {
       messaggio('Il browser non permette di copiare.');
     }
+  },
+  telefono: (nome) => {
+    telefono[nome]();
+    ridisegnaPagamenti();
   },
   scollega: () => {
     const { inAttesa } = archivio.sync();
@@ -574,6 +612,15 @@ $('fs').onsubmit = (e) => {
   archivio.scollega();
 };
 
+/** La chiama il tasto Indietro di Android; restituisce false se non c'è nulla da chiudere. */
+window.tornaIndietro = () => {
+  const scheda = document.querySelector('dialog[open]');
+  if (scheda) scheda.close();
+  else if (archivio.collegato() && vista.pagina !== 'casa') vai('casa');
+  else return false;
+  return true;
+};
+
 // ---- Avvio
 
 let disegnato = '';
@@ -583,6 +630,8 @@ function aggiorna() {
   const firma = archivio.firma();
   if (firma === disegnato) return;
   disegnato = firma;
+  const dati = archivio.datiCollegamento();
+  telefono?.collegamento(dati?.indirizzo || '', dati?.chiave || '');
   disegna();
 }
 
@@ -603,8 +652,10 @@ addEventListener('hashchange', leggiHash);
 addEventListener('online', () => archivio.sincronizza());
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
+  ridisegnaPagamenti();
   if (!document.activeElement?.closest('main')) disegna();
   archivio.sincronizza();
 });
 setInterval(() => { if (!document.hidden) archivio.sincronizza(); }, 60_000);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+// Nell'app Android i file sono già sul telefono.
+if ('serviceWorker' in navigator && !telefono) navigator.serviceWorker.register('sw.js');

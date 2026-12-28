@@ -8,12 +8,15 @@ android {
 
     defaultConfig {
         applicationId 'casa.spese.pagamenti'
-        minSdk 26
+        minSdk 29
         targetSdk 35
         // Ogni compilazione su GitHub ha un numero più alto, così Android la accetta come aggiornamento.
         versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger())
         versionName "1.${versionCode}"
     }
+
+    // L'app web si prende direttamente dalla sua cartella: una sola copia del codice.
+    sourceSets.main.assets.srcDirs = ['../../web']
 
     // La firma arriva da variabili d'ambiente: chiave e password non stanno nel codice.
     signingConfigs {

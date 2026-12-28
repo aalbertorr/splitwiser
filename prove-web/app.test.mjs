@@ -7,7 +7,7 @@ import { creaFoglio, serviApp } from './finto-foglio.mjs';
 const EXEC = 'https://script.google.com/macros/s/prova/exec';
 
 async function dispositivo(browser, url, foglio, chiave, opzioni = {}) {
-  const contesto = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'it-IT', timezoneId: 'Europe/Rome', ...opzioni });
+  const contesto = opzioni.contesto || await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'it-IT', timezoneId: 'Europe/Rome', ...opzioni });
   const rete = { attiva: true, perdiRisposta: false, chiamate: 0 };
   await contesto.route('https://script.google.com/**', async (r) => {
     rete.chiamate++;
@@ -179,6 +179,45 @@ test('app completa', async (t) => {
     await p.fill('#ind', 'https://script.google.com.esempio.it/macros/s/x/exec');
     await p.click('#bc');
     assert.match(await p.textContent('#ec'), /deve iniziare/);
+  });
+
+  await t.test('dentro l\'app Android: collegamento condiviso, Google Pay facoltativo, tasto Indietro', async () => {
+    const c = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'it-IT' });
+    await c.addInitScript(() => {
+      const t = { accesso: false, ricerca: false, errore: '', versione: '1.0', voci: [
+        { quando: 0, titolo: '<b>Bar</b>', testo: '3,20 € con Visa', importo: '3,20 €', negozio: 'Bar', stato: 'inviato' }] };
+      window.chiamate = [];
+      window.SplitwiserAndroid = {
+        pagamenti: () => JSON.stringify(t),
+        collegamento: (...dati) => window.chiamate.push(dati),
+        copia: (testo) => { window.copiato = testo; },
+        apriAccesso: () => { t.accesso = true; },
+        cerca: () => { t.ricerca = true; },
+      };
+    });
+    const d = await dispositivo(browser, url, foglio, foglio.chiavi[0], { contesto: c });
+    assert.deepEqual(await d.p.evaluate(() => window.chiamate.at(-1)), [EXEC, foglio.chiavi[0]]);
+    await d.p.click('[data-pagina="impostazioni"]');
+    await d.p.click('[data-telefono="apriAccesso"]');
+    await d.p.click('#gpay summary');
+    assert.match(await d.p.textContent('#gpay'), /<b>Bar<\/b>.*letto: 3,20 € da Bar/s);
+    await d.p.click('[data-telefono="cerca"]');
+    assert.match(await d.p.textContent('[data-telefono="cerca"]'), /Ricerca attiva/);
+    await d.p.click('[data-copia]');
+    assert.match(await d.p.evaluate(() => window.copiato), /^https:\/\/aalbertorr\.github\.io\/splitwiser\/#collega=/);
+    await d.p.click('nav [data-nuova]');
+    assert.equal(await d.p.evaluate(() => window.tornaIndietro()), true);
+    assert.equal(await d.p.locator('#dlg').isVisible(), false);
+    assert.equal(await d.p.evaluate(() => window.tornaIndietro()), true);
+    assert.equal(await d.p.getAttribute('[data-pagina="casa"]', 'aria-current'), 'page');
+    assert.equal(await d.p.evaluate(() => window.tornaIndietro()), false);
+    assert.equal(await d.p.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length), 0);
+    await d.p.click('[data-pagina="impostazioni"]');
+    await d.p.click('[data-scollega]');
+    await d.p.click('#fs .pri');
+    await d.p.waitForSelector('#fcol');
+    assert.deepEqual(await d.p.evaluate(() => window.chiamate.at(-1)), ['', '']);
+    assert.deepEqual(d.errori, []);
   });
 
   assert.equal(await a.p.evaluate(() => document.documentElement.scrollWidth), 390);

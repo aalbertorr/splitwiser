@@ -1,205 +1,177 @@
 package casa.spese.pagamenti;
 
+import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.content.ComponentName;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.graphics.Insets;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
-import android.provider.Settings;
-import android.text.InputType;
-import android.text.method.PasswordTransformationMethod;
 import android.view.View;
-import android.widget.Button;
-import android.widget.CheckBox;
-import android.widget.EditText;
+import android.view.WindowInsets;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
-import org.json.JSONObject;
+import java.io.IOException;
+import java.util.Map;
 
-import java.text.DateFormat;
-import java.util.Date;
-
-/** Schermata unica: collegamento al foglio, accesso alle notifiche, ultime notifiche lette. */
+/** Mostra l'app web (cartella web/ del repository), contenuta per intero nell'APK. */
 public class MainActivity extends Activity {
-    private static final int MINUTI_RICERCA = 10;
+    /** Dominio riservato da Google a questo uso: non esiste in rete, i file arrivano dall'APK. */
+    private static final String DOMINIO = "appassets.androidplatform.net";
+    private static final String PAGINA = "https://" + DOMINIO + "/";
+    private static final String NUOVA = "casa.spese.pagamenti.NUOVA";
+    /** Prima versione del motore web che conosce tutto ciò che usa la pagina (light-dark nei colori). */
+    private static final int MOTORE_MINIMO = 123;
 
-    private LinearLayout pagina;
-    private EditText indirizzo;
-    private EditText chiave;
-    private TextView esito;
-    private TextView accesso;
-    private TextView ricerca;
-    private TextView elenco;
+    private static final Map<String, String> TIPI = Map.of(
+            "html", "text/html", "js", "text/javascript", "css", "text/css", "png", "image/png",
+            "woff2", "font/woff2", "webmanifest", "application/manifest+json", "txt", "text/plain");
+
+    private WebView web;
 
     @Override
     protected void onCreate(Bundle stato) {
         super.onCreate(stato);
-        pagina = new LinearLayout(this);
-        pagina.setOrientation(LinearLayout.VERTICAL);
-        int margine = dp(20);
-        pagina.setPadding(margine, margine, margine, margine);
+        LinearLayout tutto = new LinearLayout(this);
+        tutto.setOrientation(LinearLayout.VERTICAL);
+        View sopra = fascia(tutto, R.color.testata);
+        View centro = motoreAdatto() ? creaPagina() : avviso();
+        tutto.addView(centro, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+        View sotto = fascia(tutto, R.color.pannello);
 
-        titolo("1. Collega il foglio");
-        indirizzo = campo("Indirizzo che finisce con /exec",
-                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        chiave = campo("La tua chiave segreta",
-                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        indirizzo.setText(Archivio.di(this).indirizzo());
-        chiave.setText(Archivio.di(this).chiave());
-        CheckBox mostra = new CheckBox(this);
-        mostra.setText("Mostra la chiave");
-        mostra.setOnCheckedChangeListener((v, visibile) ->
-                chiave.setTransformationMethod(visibile ? null : PasswordTransformationMethod.getInstance()));
-        pagina.addView(mostra);
-        pulsante("Salva e prova", v -> salvaEProva());
-        esito = testo("");
-
-        titolo("2. Permetti di leggere le notifiche");
-        accesso = testo("");
-        pulsante("Apri accesso alle notifiche",
-                v -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
-        testo("Se Android dice che l'impostazione è limitata: apri le informazioni dell'app, tocca i tre puntini"
-                + " in alto e scegli \"Consenti impostazioni con limitazioni\", poi torna qui.");
-        pulsante("Informazioni dell'app", v -> startActivity(new Intent(
-                Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null))));
-
-        titolo("3. Ultime notifiche di Google Wallet");
-        pulsante("Aggiorna e invia", v -> inviaOra());
-        elenco = testo("");
-        elenco.setTextIsSelectable(true);
-
-        titolo("Un pagamento non compare?");
-        testo("Premi il pulsante e paga entro " + MINUTI_RICERCA + " minuti. In quel tempo l'app annota qui sopra anche"
-                + " le notifiche di altre app che contengono un importo. Restano nel telefono: non vengono inviate.");
-        pulsante("Cerca in tutte le app per " + MINUTI_RICERCA + " minuti", v -> {
-            Archivio.di(this).avviaRicerca(MINUTI_RICERCA * 60_000L);
-            aggiorna();
+        // Da Android 15 l'app occupa tutto lo schermo: le fasce tengono la pagina fuori da barre e tastiera.
+        tutto.setOnApplyWindowInsetsListener((v, bordi) -> {
+            int sinistra;
+            int alto;
+            int destra;
+            int basso;
+            if (Build.VERSION.SDK_INT >= 30) {
+                Insets b = bordi.getInsets(WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                sinistra = b.left;
+                alto = b.top;
+                destra = b.right;
+                basso = b.bottom;
+            } else {
+                sinistra = bordi.getSystemWindowInsetLeft();
+                alto = bordi.getSystemWindowInsetTop();
+                destra = bordi.getSystemWindowInsetRight();
+                basso = bordi.getSystemWindowInsetBottom();
+            }
+            v.setPadding(sinistra, 0, destra, 0);
+            altezza(sopra, alto);
+            altezza(sotto, basso);
+            return bordi.consumeSystemWindowInsets();
         });
-        ricerca = testo("");
+        setContentView(tutto);
+        if (web != null) web.loadUrl(NUOVA.equals(getIntent().getAction()) ? PAGINA + "#nuova" : PAGINA);
+    }
 
-        ScrollView scorri = new ScrollView(this);
-        scorri.addView(pagina);
-        scorri.setOnApplyWindowInsetsListener((v, bordi) -> {
-            v.setPadding(bordi.getSystemWindowInsetLeft(), bordi.getSystemWindowInsetTop(),
-                    bordi.getSystemWindowInsetRight(), bordi.getSystemWindowInsetBottom());
-            return bordi;
+    // La pagina è solo quella dell'APK e la sua Content-Security-Policy vieta script e cornici di altri.
+    @SuppressLint({"SetJavaScriptEnabled", "JavascriptInterface"})
+    private WebView creaPagina() {
+        web = new WebView(this);
+        web.setBackgroundColor(getColor(R.color.pannello));
+        WebSettings opzioni = web.getSettings();
+        opzioni.setJavaScriptEnabled(true);
+        opzioni.setDomStorageEnabled(true);
+        opzioni.setAllowFileAccess(false);
+        opzioni.setAllowContentAccess(false);
+        web.addJavascriptInterface(new Ponte(this), "SplitwiserAndroid");
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest richiesta) {
+                return DOMINIO.equals(richiesta.getUrl().getHost()) ? file(richiesta.getUrl()) : null;
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest richiesta) {
+                return !DOMINIO.equals(richiesta.getUrl().getHost());
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail dettaglio) {
+                recreate();
+                return true;
+            }
         });
-        setContentView(scorri);
+        return web;
+    }
+
+    private WebResourceResponse file(Uri indirizzo) {
+        String percorso = indirizzo.getPath();
+        String nome = percorso == null || percorso.length() < 2 ? "index.html" : percorso.substring(1);
+        String tipo = TIPI.get(nome.substring(nome.lastIndexOf('.') + 1));
+        try {
+            return new WebResourceResponse(tipo, "utf-8", getAssets().open(nome));
+        } catch (IOException e) {
+            return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", Map.of(), null);
+        }
+    }
+
+    private static boolean motoreAdatto() {
+        PackageInfo motore = WebView.getCurrentWebViewPackage();
+        if (motore == null) return false;
+        try {
+            return Integer.parseInt(motore.versionName.split("\\.")[0]) >= MOTORE_MINIMO;
+        } catch (NumberFormatException e) {
+            return true;
+        }
+    }
+
+    private View avviso() {
+        TextView testo = new TextView(this);
+        int margine = Math.round(24 * getResources().getDisplayMetrics().density);
+        testo.setPadding(margine, margine, margine, margine);
+        testo.setTextSize(18);
+        testo.setText("Splitwiser ha bisogno di un componente di Android più recente.\n\n"
+                + "Apri il Play Store, cerca \"Android System WebView\" e aggiornalo. Aggiorna anche Chrome."
+                + " Poi chiudi e riapri Splitwiser.");
+        return testo;
+    }
+
+    private View fascia(LinearLayout dove, int colore) {
+        View fascia = new View(this);
+        fascia.setBackgroundColor(getColor(colore));
+        dove.addView(fascia, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0));
+        return fascia;
+    }
+
+    private static void altezza(View fascia, int valore) {
+        if (fascia.getLayoutParams().height == valore) return;
+        fascia.getLayoutParams().height = valore;
+        fascia.requestLayout();
     }
 
     @Override
-    protected void onResume() {
-        super.onResume();
-        aggiorna();
+    protected void onNewIntent(Intent richiesta) {
+        super.onNewIntent(richiesta);
+        if (web != null && NUOVA.equals(richiesta.getAction())) web.evaluateJavascript("location.hash = 'nuova'", null);
     }
 
-    private void salvaEProva() {
-        String i = indirizzo.getText().toString().trim();
-        String c = chiave.getText().toString().trim();
-        if (!Collegamento.indirizzoValido(i)) {
-            esito.setText("L'indirizzo deve iniziare con https://script.google.com/ e finire con /exec");
+    /** "Indietro" chiude prima la scheda aperta, poi torna a Casa, infine esce. */
+    @Override
+    public void onBackPressed() {
+        if (web == null) {
+            finish();
             return;
         }
-        if (c.isEmpty()) {
-            esito.setText("Inserisci la chiave segreta");
-            return;
-        }
-        esito.setText("Provo il collegamento…");
-        new Thread(() -> {
-            String messaggio;
-            try {
-                JSONObject r = InviaPagamenti.chiedi(i, c, new JSONObject().put("azione", "prova"));
-                Archivio.di(this).salvaCollegamento(i, c);
-                InviaPagamenti.programma(this);
-                messaggio = "Collegamento riuscito. Ciao " + r.optString("nome") + "!";
-            } catch (Exception e) {
-                messaggio = "Non salvato. " + InviaPagamenti.messaggio(e);
-            }
-            String finale = messaggio;
-            runOnUiThread(() -> esito.setText(finale));
-        }).start();
+        web.evaluateJavascript("window.tornaIndietro ? tornaIndietro() : false", fatto -> {
+            if (!"true".equals(fatto)) moveTaskToBack(true);
+        });
     }
 
-    private void inviaOra() {
-        elenco.setText("Invio in corso…");
-        new Thread(() -> {
-            InviaPagamenti.inviaTutti(this);
-            runOnUiThread(this::aggiorna);
-        }).start();
-    }
-
-    private void aggiorna() {
-        accesso.setText(accessoAttivo() ? "✓ Accesso alle notifiche attivo" : "Accesso alle notifiche non ancora attivo");
-
-        ricerca.setText(Archivio.di(this).ricercaAttiva() ? "Ricerca attiva" : "");
-
-        StringBuilder righe = new StringBuilder();
-        String errore = Archivio.di(this).ultimoErrore();
-        if (!errore.isEmpty()) righe.append("Ultimo invio non riuscito: ").append(errore).append("\n\n");
-        DateFormat formato = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT);
-        for (Archivio.Voce v : Archivio.di(this).recenti()) {
-            righe.append(formato.format(new Date(v.quando))).append(" · ").append(stato(v.stato)).append('\n')
-                    .append(v.titolo).append('\n').append(v.testo).append('\n');
-            if (v.importo != null) {
-                righe.append("→ importo: ").append(v.importo).append(", negozio: ").append(v.negozio)
-                        .append(v.carta.isEmpty() ? "" : ", carta: " + v.carta).append('\n');
-            }
-            righe.append('\n');
-        }
-        elenco.setText(righe.length() == 0 ? "Nessuna notifica letta finora." : righe.toString().trim());
-    }
-
-    private static String stato(int stato) {
-        if (stato == Archivio.INVIATO) return "inviato al foglio";
-        if (stato == Archivio.DA_INVIARE) return "in attesa di invio";
-        return "non inviata";
-    }
-
-    private boolean accessoAttivo() {
-        String attivi = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
-        if (attivi == null) return false;
-        ComponentName mio = new ComponentName(this, AscoltaNotifiche.class);
-        for (String nome : attivi.split(":")) {
-            if (mio.equals(ComponentName.unflattenFromString(nome))) return true;
-        }
-        return false;
-    }
-
-    private void titolo(String valore) {
-        TextView t = testo(valore);
-        t.setTextSize(20);
-        t.setPadding(0, dp(20), 0, dp(8));
-    }
-
-    private TextView testo(String valore) {
-        TextView t = new TextView(this);
-        t.setText(valore);
-        t.setTextSize(15);
-        t.setPadding(0, dp(4), 0, dp(4));
-        pagina.addView(t);
-        return t;
-    }
-
-    private EditText campo(String suggerimento, int tipo) {
-        EditText e = new EditText(this);
-        e.setHint(suggerimento);
-        e.setInputType(tipo);
-        e.setSingleLine(true);
-        pagina.addView(e);
-        return e;
-    }
-
-    private void pulsante(String valore, View.OnClickListener azione) {
-        Button b = new Button(this);
-        b.setText(valore);
-        b.setAllCaps(false);
-        b.setOnClickListener(azione);
-        pagina.addView(b);
-    }
-
-    private int dp(int valore) {
-        return Math.round(valore * getResources().getDisplayMetrics().density);
+    @Override
+    protected void onDestroy() {
+        if (web != null) web.destroy();
+        super.onDestroy();
     }
 }

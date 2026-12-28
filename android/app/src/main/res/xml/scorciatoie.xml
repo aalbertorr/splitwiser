@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="nuova"
+        android:icon="@drawable/piu"
+        android:shortcutShortLabel="@string/nuova_spesa">
+        <intent
+            android:action="casa.spese.pagamenti.NUOVA"
+            android:targetClass="casa.spese.pagamenti.MainActivity"
+            android:targetPackage="casa.spese.pagamenti" />
+    </shortcut>
+</shortcuts>
