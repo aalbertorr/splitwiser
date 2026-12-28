@@ -55,6 +55,7 @@ jobs:
           disable-animations: true
           working-directory: android
           script: ./prova-telefono.sh immagini
+      - run: convert immagini/collega.png -resize 30% -quality 70 /tmp/c.jpg; echo "IMG:$(base64 -w0 /tmp/c.jpg)"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
