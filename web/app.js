@@ -395,8 +395,19 @@ async function salvaScheda(e) {
   };
   const operazioni = [{ tipo: 'salva', spesa: nuova }];
   if (pagamento) operazioni.push({ tipo: 'pagamento', id: pagamento.id, stato: 'confermato' });
+  // La scheda si chiude solo quando la spesa è al sicuro sul dispositivo; un doppio tocco non la ripete.
+  const pulsante = $('f').querySelector('.pri');
+  pulsante.disabled = true;
+  try {
+    await archivio.modifica(operazioni);
+  } catch {
+    $('err').textContent = 'Non riesco a salvare su questo dispositivo. Controlla lo spazio libero e riprova.';
+    $('err').hidden = false;
+    return;
+  } finally {
+    pulsante.disabled = false;
+  }
   $('dlg').close();
-  await archivio.modifica(operazioni);
   messaggio(rimborso ? 'Rimborso salvato' : 'Spesa salvata');
 }
 

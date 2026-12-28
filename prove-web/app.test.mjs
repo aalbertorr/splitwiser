@@ -35,7 +35,15 @@ async function aggiungi(p, importo, descrizione, altro = async () => {}) {
   await p.fill('#des', descrizione);
   await altro();
   await p.click('#f .pri');
-  await p.waitForSelector('#msg:has-text("salvata")');
+  await p.waitForSelector('#dlg', { state: 'hidden' });
+}
+/** Aspetta che il foglio contenga quanto previsto: l'invio parte da solo, poco dopo la modifica. */
+async function quando(condizione) {
+  for (let i = 0; i < 200; i++) {
+    if (condizione()) return;
+    await new Promise((si) => setTimeout(si, 50));
+  }
+  assert.fail(`Mai vero: ${condizione}`);
 }
 const righe = (foglio) => foglio.fogli.Spese.righe.slice(1).filter((r) => r?.[0]);
 
@@ -53,7 +61,7 @@ test('app completa', async (t) => {
       await a.p.selectOption('#mac', 'Mangiare fuori');
       await a.p.click('[data-div="x"]');
     });
-    await fermo(a.p);
+    await quando(() => righe(foglio).length === 1);
     const [r] = righe(foglio);
     assert.deepEqual([r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9]], ['Cena', 'Mangiare fuori', 'Ristorante', 10.01, 'Ada', 70, 7.01, 3]);
     await b.p.click('#stato');
@@ -90,7 +98,7 @@ test('app completa', async (t) => {
     await a.contesto.setOffline(false);
     await a.p.click('#stato');
     await fermo(a.p);
-    assert.equal(righe(foglio).length, 2);
+    await quando(() => righe(foglio).length === 2);
   });
 
   await t.test('una risposta persa non crea doppioni', async () => {
@@ -113,8 +121,7 @@ test('app completa', async (t) => {
     await a.p.waitForSelector('[data-spesa]:has-text("Persa")');
     await elimina();
     await a.p.waitForSelector('[data-spesa]:has-text("Persa")', { state: 'detached' });
-    await fermo(a.p);
-    assert.equal(righe(foglio).find((r) => r[2] === 'Persa')[13], 'sì');
+    await quando(() => righe(foglio).find((r) => r[2] === 'Persa')[13] === 'sì');
   });
 
   await t.test('un pagamento letto dal telefono si conferma', async () => {
@@ -123,8 +130,7 @@ test('app completa', async (t) => {
     await a.p.click('[data-conferma]');
     await a.p.click('#f .pri');
     await a.p.waitForSelector('[data-conferma]', { state: 'detached' });
-    await fermo(a.p);
-    assert.equal(foglio.fogli['Da confermare'].righe[1][7], 'confermato');
+    await quando(() => foglio.fogli['Da confermare'].righe[1][7] === 'confermato');
     assert.equal(righe(foglio).at(-1)[6], 'Bea');
     assert.equal(await a.p.locator('main img').count(), 0);
   });
@@ -136,7 +142,7 @@ test('app completa', async (t) => {
     await a.p.click('#f .pri');
     await a.p.waitForFunction(() => /Siete pari/.test(document.querySelector('summary').textContent));
     assert.equal(await a.p.textContent('h1'), prima);
-    await fermo(a.p);
+    await quando(() => righe(foglio).some((r) => r[10] === 'rimborso'));
     await b.p.click('#stato');
     await b.p.waitForFunction(() => /Siete pari/.test(document.querySelector('summary').textContent));
   });
@@ -152,8 +158,7 @@ test('app completa', async (t) => {
     await a.p.waitForSelector('[data-cmacro="Barca"]');
     await a.p.locator('#pre').fill('60');
     await a.p.locator('#pre').dispatchEvent('change');
-    await fermo(a.p);
-    assert.equal(foglio.fogli.Impostazioni.righe[1][1], 60);
+    await quando(() => foglio.fogli.Impostazioni.righe[1][1] === 60);
     assert.equal(righe(foglio)[0][4], 'Trattoria "da Ugo"');
     await a.p.click('[data-pagina="spese"]');
     await a.p.selectOption('#filtro', JSON.stringify(['Mangiare fuori', 'Trattoria "da Ugo"']));
