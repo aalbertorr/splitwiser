@@ -38,7 +38,8 @@ adb shell am start -W -n $APP/.MainActivity
 aspetta "Collega il vostro foglio"
 aspetta "Hai già collegato il PC?"
 adb exec-out screencap -p > "$IMMAGINI/collega.png"
-echo "IMMAGINE:$(convert "$IMMAGINI/collega.png" -resize 30% -quality 70 jpg:- | base64 -w0)"
+# Nel registro, per vederla anche senza scaricare gli allegati.
+echo "IMMAGINE:$(base64 -w0 "$IMMAGINI/collega.png")"
 
 echo "Lettura delle notifiche: la ricerca annota quelle di altre app con un importo, senza inviarle."
 adb shell cmd notification allow_listener $APP/$APP.AscoltaNotifiche
