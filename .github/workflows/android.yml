@@ -61,7 +61,7 @@ jobs:
           name: immagini
           path: android/immagini
 
-  # Pubblica l'APK firmato. La firma sta solo nel segreto FIRMA del repository.
+  # Pubblica l'APK firmato. La firma sta solo nei segreti FIRMA e FIRMA_PASSWORD del repository.
   pubblica:
     needs: [prova, telefono]
     if: github.ref_name == github.event.repository.default_branch
@@ -73,15 +73,16 @@ jobs:
         working-directory: android
     env:
       FIRMA: ${{ secrets.FIRMA }}
+      FIRMA_PASSWORD: ${{ secrets.FIRMA_PASSWORD }}
     steps:
-      - name: Controlla il segreto FIRMA
+      - name: Controlla i segreti della firma
         id: firma
         working-directory: .
         run: |
-          if [ -n "$FIRMA" ]; then
+          if [ -n "$FIRMA" ] && [ -n "$FIRMA_PASSWORD" ]; then
             echo "presente=si" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::Manca il segreto FIRMA: APK compilato ma non pubblicato."
+            echo "::warning::Mancano i segreti FIRMA e FIRMA_PASSWORD: APK compilato ma non pubblicato."
           fi
       - uses: actions/checkout@v7
         if: steps.firma.outputs.presente
@@ -92,15 +93,7 @@ jobs:
           java-version: 17
       - name: Compila e firma
         if: steps.firma.outputs.presente
-        run: |
-          printf '%s' "$FIRMA" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/firma.p12"
-          # Il file è già protetto dal segreto: la password serve solo perché il formato la richiede.
-          export FIRMA_FILE="$RUNNER_TEMP/firma.p12" FIRMA_PASSWORD=splitwiser
-          ./gradlew --no-daemon assembleRelease
-          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs \
-            app/build/outputs/apk/release/app-release.apk
-          rm "$RUNNER_TEMP/firma.p12"
-          mv app/build/outputs/apk/release/app-release.apk splitwiser.apk
+        run: ./compila-firmata.sh
       - name: Pubblica
         if: steps.firma.outputs.presente
         env:

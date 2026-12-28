@@ -8,4 +8,4 @@ App per le spese di famiglia, con i dati in un foglio Google privato e nessun se
 - `prove-web/`: prove dell'app web contro lo script vero, con Google simulato. Si lanciano con `npm install` e `npm test`.
 
 Il repository è pubblico: indirizzo dello script, chiavi del foglio, spese e firma dell'app non vanno mai scritti qui.
-L'indirizzo e la chiave si inseriscono nell'app sul telefono; la firma sta nel segreto `FIRMA` del repository.
+L'indirizzo e la chiave si inseriscono nell'app sul telefono; la firma la crea il proprietario sul suo PC con `android/crea-firma.ps1` e sta nei segreti `FIRMA` e `FIRMA_PASSWORD` del repository.

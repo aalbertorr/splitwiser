@@ -25,7 +25,7 @@ android {
                 storeFile file(System.getenv('FIRMA_FILE'))
                 storePassword System.getenv('FIRMA_PASSWORD')
                 storeType 'PKCS12'
-                keyAlias 'spese'
+                keyAlias System.getenv('FIRMA_NOME')
                 keyPassword System.getenv('FIRMA_PASSWORD')
             }
         }
