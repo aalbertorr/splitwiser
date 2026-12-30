@@ -114,9 +114,13 @@ export function andamento(tutte, adesso) {
   };
 }
 
-/** Le coppie macrocategoria e categoria usate più spesso di recente, tra quelle ancora esistenti. */
+/**
+ * Le coppie macrocategoria e categoria usate più spesso di recente, tra quelle ancora esistenti.
+ * La categoria è vuota quando ci si è fermati alla macrocategoria.
+ */
 export function categorieFrequenti(stato, quante) {
-  const esiste = new Set(stato.categorie.map((c) => JSON.stringify([c.macro, c.categoria])));
+  const esiste = new Set(stato.categorie.flatMap((c) =>
+    [JSON.stringify([c.macro, c.categoria]), JSON.stringify([c.macro, ''])]));
   const conta = new Map();
   soloSpese(stato.spese)
     .sort((a, b) => b.data.localeCompare(a.data))
@@ -126,6 +130,12 @@ export function categorieFrequenti(stato, quante) {
       if (esiste.has(chiave)) conta.set(chiave, (conta.get(chiave) || 0) + 1);
     });
   return [...conta].sort((a, b) => b[1] - a[1]).slice(0, quante).map(([chiave]) => JSON.parse(chiave));
+}
+
+/** Media dei mesi già finiti in cui si è speso qualcosa, o null: il mese in corso la falserebbe. */
+export function mediaMesi(mesi, totali, meseInCorso) {
+  const finiti = totali.filter((t, i) => t > 0 && mesi[i] < meseInCorso);
+  return finiti.length ? Math.round(finiti.reduce((a, b) => a + b, 0) / finiti.length) : null;
 }
 
 /** L'ultima spesa con la stessa descrizione, per proporre categoria e divisione. */

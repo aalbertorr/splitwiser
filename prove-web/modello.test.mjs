@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { andamento, applica, categorieFrequenti, daMioPunto, dividi, gruppi, leggiImporto, saldo, STATO_VUOTO } from '../web/modello.js';
+import { andamento, applica, categorieFrequenti, daMioPunto, dividi, gruppi, leggiImporto, mediaMesi, saldo, STATO_VUOTO } from '../web/modello.js';
 
 const spesa = (id, data, importo, pagatoDa, percento, altro = {}) => ({
   id, data, importo, pagatoDa, percento, quote: dividi(importo, percento),
@@ -58,4 +58,9 @@ test('rinomina categorie e macrocategorie anche nelle spese', () => {
   assert.deepEqual(gruppi(s.categorie), [['Abitazione', ['Mutuo', 'Internet']]]);
   assert.deepEqual([s.spese[0].macro, s.spese[0].categoria], ['Abitazione', 'Mutuo']);
   assert.deepEqual(categorieFrequenti(s, 3), [['Abitazione', 'Mutuo']]);
+});
+
+test('la media ignora il mese in corso e i mesi vuoti', () => {
+  assert.equal(mediaMesi(['2026-10', '2026-11', '2026-12'], [0, 300, 50], '2026-12'), 300);
+  assert.equal(mediaMesi(['2026-12'], [50], '2026-12'), null);
 });

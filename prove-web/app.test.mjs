@@ -34,8 +34,8 @@ async function aggiungi(p, importo, descrizione, altro = async () => {}) {
   await p.fill('#imp', importo);
   await p.fill('#des', descrizione);
   await altro();
-  await p.click('#f .pri');
-  await p.waitForSelector('#dlg', { state: 'hidden' });
+  await p.click('#scheda .pri');
+  await p.waitForSelector('#scheda', { state: 'hidden' });
 }
 /** Aspetta che il foglio contenga quanto previsto: l'invio parte da solo, poco dopo la modifica. */
 async function quando(condizione) {
@@ -58,7 +58,7 @@ test('app completa', async (t) => {
 
   await t.test('una spesa arriva al foglio e all\'altra persona, vista dal suo lato', async () => {
     await aggiungi(a.p, '10,01', 'Cena', async () => {
-      await a.p.selectOption('#mac', 'Mangiare fuori');
+      await a.p.selectOption('#cat', JSON.stringify(['Mangiare fuori', 'Ristorante']));
       await a.p.click('[data-div="x"]');
     });
     await quando(() => righe(foglio).length === 1);
@@ -75,13 +75,61 @@ test('app completa', async (t) => {
 
   await t.test('una descrizione già usata propone categoria e divisione', async () => {
     await a.p.click('nav [data-nuova]');
-    await a.p.selectOption('#mac', 'Casa');
+    await a.p.selectOption('#cat', JSON.stringify(['Casa', 'Affitto']));
     await a.p.click('#ann');
     await a.p.click('nav [data-nuova]');
     await a.p.fill('#des', 'cena');
-    assert.equal(await a.p.inputValue('#cat'), 'Ristorante');
+    assert.equal(await a.p.inputValue('#cat'), JSON.stringify(['Mangiare fuori', 'Ristorante']));
     assert.match(await a.p.textContent('#pl'), /70%/);
     await a.p.click('#ann');
+  });
+
+  await t.test('ci si può fermare alla macrocategoria, e arriva così a entrambi', async () => {
+    await aggiungi(a.p, '20', '', async () => {
+      await a.p.selectOption('#cat', JSON.stringify(['Casa', '']));
+      await a.p.fill('#not', 'Copia chiavi');
+    });
+    await quando(() => righe(foglio).length === 2);
+    assert.deepEqual([3, 4, 11].map((c) => righe(foglio)[1][c]), ['Casa', '', 'Copia chiavi']);
+    await fermo(a.p);
+    await b.p.click('#stato');
+    await b.p.click('[data-spesa]:has-text("Casa")');
+    assert.equal(await b.p.inputValue('#cat'), JSON.stringify(['Casa', '']));
+    await b.p.click('#ann');
+    await a.p.click('[data-spesa]:has-text("Casa")');
+    await a.p.click('#del');
+    await quando(() => righe(foglio)[1][13] === 'sì');
+    foglio.fogli.Spese.righe.splice(2, 1);
+    await fermo(a.p);
+  });
+
+  await t.test('il tasto Indietro del browser chiude la pagina della spesa e non l\'app', async () => {
+    await a.p.click('[data-pagina="grafici"]');
+    await a.p.click('nav [data-nuova]');
+    assert.equal(await a.p.locator('nav').isVisible(), false);
+    await a.p.goBack();
+    assert.equal(await a.p.locator('#scheda').isVisible(), false);
+    assert.equal(await a.p.getAttribute('[data-pagina="grafici"]', 'aria-current'), 'page');
+    await a.p.click('[data-pagina="casa"]');
+  });
+
+  await t.test('la barra in basso resta uguale e centrata in ogni sezione', async () => {
+    for (const [w, h] of [[320, 640], [360, 740], [390, 844], [1280, 800]]) {
+      await a.p.setViewportSize({ width: w, height: h });
+      const viste = [];
+      for (const pagina of ['casa', 'spese', 'grafici', 'impostazioni']) {
+        await a.p.click(`nav [data-pagina="${pagina}"]`);
+        viste.push(await a.p.evaluate(() => {
+          const r = document.querySelector('.piu').getBoundingClientRect();
+          const largo = document.body.getBoundingClientRect().width;
+          const strabordano = [...document.querySelectorAll('nav button')].some((b) => b.scrollWidth > b.clientWidth);
+          return [r.left, Math.abs(r.left + r.width / 2 - largo / 2) < 1, strabordano, document.documentElement.scrollWidth > largo];
+        }));
+      }
+      for (const v of viste) assert.deepEqual(v, [viste[0][0], true, false, false], `larghezza ${w}`);
+    }
+    await a.p.setViewportSize({ width: 390, height: 844 });
+    await a.p.click('[data-pagina="casa"]');
   });
 
   await t.test('senza rete l\'app si apre e le modifiche partono dopo', async () => {
@@ -128,7 +176,7 @@ test('app completa', async (t) => {
     foglio.rispondi(JSON.stringify({ chiave: foglio.chiavi[1], azione: 'pagamento', importo: '4,80 €', negozio: '<img src=x onerror=alert(1)>' }));
     await a.p.click('#stato');
     await a.p.click('[data-conferma]');
-    await a.p.click('#f .pri');
+    await a.p.click('#scheda .pri');
     await a.p.waitForSelector('[data-conferma]', { state: 'detached' });
     await quando(() => foglio.fogli['Da confermare'].righe[1][7] === 'confermato');
     assert.equal(righe(foglio).at(-1)[6], 'Bea');
@@ -139,7 +187,7 @@ test('app completa', async (t) => {
     const prima = await a.p.textContent('h1');
     await a.p.click('summary');
     await a.p.click('[data-rimborso]');
-    await a.p.click('#f .pri');
+    await a.p.click('#scheda .pri');
     await a.p.waitForFunction(() => /Siete pari/.test(document.querySelector('summary').textContent));
     assert.equal(await a.p.textContent('h1'), prima);
     await quando(() => righe(foglio).some((r) => r[10] === 'rimborso'));
@@ -207,7 +255,7 @@ test('app completa', async (t) => {
     assert.match(await d.p.evaluate(() => window.copiato), /^https:\/\/aalbertorr\.github\.io\/splitwiser\/#collega=/);
     await d.p.click('nav [data-nuova]');
     assert.equal(await d.p.evaluate(() => window.tornaIndietro()), true);
-    assert.equal(await d.p.locator('#dlg').isVisible(), false);
+    assert.equal(await d.p.locator('#scheda').isVisible(), false);
     assert.equal(await d.p.evaluate(() => window.tornaIndietro()), true);
     assert.equal(await d.p.getAttribute('[data-pagina="casa"]', 'aria-current'), 'page');
     assert.equal(await d.p.evaluate(() => window.tornaIndietro()), false);
@@ -220,6 +268,6 @@ test('app completa', async (t) => {
     assert.deepEqual(d.errori, []);
   });
 
-  assert.equal(await a.p.evaluate(() => document.documentElement.scrollWidth), 390);
+  assert.ok(await a.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.body.scrollWidth <= document.body.clientWidth), 'la pagina straborda');
   assert.deepEqual([...a.errori, ...b.errori], []);
 });

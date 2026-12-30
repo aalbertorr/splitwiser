@@ -1,6 +1,6 @@
 // Schermate. I testi che arrivano dal foglio passano sempre da esc().
 import {
-  andamento, categorieFrequenti, daIso, daMioPunto, dividi, gruppi, iso, leggiImporto, perCampo,
+  andamento, categorieFrequenti, daIso, daMioPunto, dividi, gruppi, iso, leggiImporto, mediaMesi, perCampo,
   saldo, soloSpese, somma, spesaSimile,
 } from './modello.js';
 import * as archivio from './archivio.js';
@@ -47,9 +47,10 @@ const haPagato = (persona) => (persona === D.io ? 'hai pagato tu' : `ha pagato $
 
 function rigaSpesa(e) {
   const rimborso = e.genere === 'rimborso';
-  const dettaglio = rimborso ? 'Rimborso' : `${e.macro}, ${e.categoria}`;
+  const titolo = e.descrizione || e.categoria || e.macro;
+  const dettaglio = rimborso ? 'Rimborso' : [e.macro, e.categoria].filter((v) => v && v !== titolo).join(', ');
   return `<button class="row" data-spesa="${esc(e.id)}">${icona(rimborso ? '↔' : e.macro)}
-    <span class="t"><b>${esc(e.descrizione || e.categoria)}</b><span class="mut">${esc(dettaglio)}<br>
+    <span class="t"><b>${esc(titolo)}</b><span class="mut">${dettaglio ? `${esc(dettaglio)}<br>` : ''}
     ${giorno(e.data)} · ${esc(haPagato(e.pagatoDa))}${rimborso ? '' : `, ${esc(divisione(e))}`}</span></span>
     <span class="n">${eur(e.importo)}</span></button>`;
 }
@@ -117,7 +118,7 @@ function disegnaLista() {
   const testo = vista.cerca.trim().toLowerCase();
   const trovate = ordinate().filter((e) =>
     (!macro || (e.genere !== 'rimborso' && e.macro === macro && (!categoria || e.categoria === categoria))) &&
-    `${e.descrizione} ${e.categoria} ${e.note}`.toLowerCase().includes(testo));
+    `${e.descrizione} ${e.macro} ${e.categoria} ${e.note}`.toLowerCase().includes(testo));
   let mese = '';
   const righe = trovate.slice(0, vista.quante).map((e) => {
     const suo = e.data.slice(0, 7);
@@ -138,6 +139,8 @@ function paginaGrafici() {
   const spese = soloSpese(D.spese);
   const totali = mesi.map((m) => somma(spese.filter((e) => e.data.startsWith(m))));
   const massimo = Math.max(...totali, 1);
+  const inCorso = iso(oggi).slice(0, 7);
+  const media = mediaMesi(mesi, totali, inCorso);
   const qui = spese.filter((e) => e.data.startsWith(vista.mese));
   const totale = somma(qui);
   const mio = qui.reduce((t, e) => t + e.quote[D.io], 0);
@@ -146,20 +149,21 @@ function paginaGrafici() {
     const aperta = m === vista.aperta;
     const sotto = aperta
       ? `<span class="sub" style="display:block">${perCampo(qui.filter((e) => e.macro === m), 'categoria')
-        .map(([c, w]) => `<div><span>${esc(c || 'Senza categoria')}</span><span class="n">${eur(w)}</span></div>`).join('')}</span>` : '';
-    return `<button class="hbt" data-apri="${esc(m)}" aria-expanded="${aperta}"><div><span>${esc(m)}</span><span class="n">${eur(v)}</span></div>
+        .map(([c, w]) => `<div><span>${esc(c || 'Senza dettaglio')}</span><span class="n">${eur(w)}</span></div>`).join('')}</span>` : '';
+    return `<button class="hbt" data-apri="${esc(m)}" aria-expanded="${aperta}"><div><span>${esc(m)}</span><span class="n"><span class="mut">${Math.round((v / totale) * 100)}%</span> ${eur(v)}</span></div>
       <i style="width:${(v / macro[0][1]) * 100}%"></i>${sotto}</button>`;
   }).join('');
   return `<div class="figs"><section><h2>Quanto spendete ogni mese</h2>
-    <p class="mut" style="margin-bottom:14px">Tocca un mese per vederne il dettaglio</p>
-    <div class="cols">${mesi.map((m, i) => `<button data-mese="${m}" aria-pressed="${m === vista.mese}" aria-label="${meseAnno(m)}: ${eur(totali[i])}">
+    <p class="mut" style="margin-bottom:14px">${media === null ? '' : `La linea è la media dei mesi finiti: ${eurTondi(media)}. `}Tocca un mese per il dettaglio.</p>
+    <div class="cols">${media === null ? '' : `<hr style="bottom:${(media / massimo) * 160}px">`}${mesi.map((m, i) => `<button data-mese="${m}" aria-pressed="${m === vista.mese}" aria-label="${meseAnno(m)}${m === inCorso ? ', non ancora finito' : ''}: ${eur(totali[i])}"${m === inCorso ? ' class="corso"' : ''}>
       <span class="n">${eurTondi(totali[i])}</span><i style="height:${(totali[i] / massimo) * 160}px"></i></button>`).join('')}</div>
-    <div class="labs">${mesi.map((m) => `<span>${nomeMese(m, 'short')}</span>`).join('')}</div>
+    <div class="labs">${mesi.map((m) => `<span>${nomeMese(m, 'short')}${m === inCorso ? '<br>finora' : ''}</span>`).join('')}</div>
     <div class="riga2" style="margin-top:14px"><button data-indietro="1">Mesi prima</button>${
       vista.indietro ? '<button data-indietro="-1">Mesi dopo</button>' : ''}</div></section>
     <section><h2>Dove sono andati i soldi: ${meseAnno(vista.mese)}</h2>${qui.length
       ? `<p class="mut">Totale del mese. Tocca una voce per aprire le sue categorie</p><div class="big n">${eur(totale)}</div>${barre}
-        <p class="split n"><span>A carico tuo ${eur(mio)}</span><span>${esc(altro())} ${eur(totale - mio)}</span></p>`
+        <h3>A carico di chi</h3><div class="parti" aria-hidden="true"><i style="flex:${mio}"></i><i style="flex:${totale - mio}"></i></div>
+        <div class="riga2 n"><span>Tu ${eur(mio)}</span><span>${esc(altro())} ${eur(totale - mio)}</span></div>`
       : '<p class="mut">Nessuna spesa in questo mese.</p>'}</section></div>`;
 }
 
@@ -209,7 +213,12 @@ function ridisegnaPagamenti() {
 }
 
 const PAGINE = { casa: paginaCasa, spese: paginaSpese, grafici: paginaGrafici, impostazioni: paginaImpostazioni };
-const NOMI = { casa: 'Casa', spese: 'Spese', grafici: 'Grafici', impostazioni: 'Impostazioni' };
+const BARRA = {
+  casa: ['Casa', 'M4 11l8-7 8 7v9H4zM10 20v-6h4v6'],
+  spese: ['Spese', 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6'],
+  grafici: ['Grafici', 'M5 20v-7M12 20V5M19 20v-10'],
+  impostazioni: ['Impostazioni', 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4'],
+};
 
 function disegna() {
   D = archivio.stato();
@@ -225,7 +234,7 @@ function disegna() {
   $('main').innerHTML = PAGINE[vista.pagina]();
   $('nav').innerHTML = Object.keys(PAGINE).map((p) =>
     `${p === 'grafici' ? '<button class="piu" data-nuova aria-label="Nuova spesa">+</button>' : ''}<button data-pagina="${p}"${
-      p === vista.pagina ? ' aria-current="page"' : ''}>${NOMI[p]}</button>`).join('');
+      p === vista.pagina ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${BARRA[p][1]}"/></svg>${BARRA[p][0]}</button>`).join('');
   disegnaLista();
   if (attivo?.id && $(attivo.id)) {
     $(attivo.id).focus({ preventScroll: true });
@@ -339,8 +348,9 @@ function apriScheda({ spesa = null, pagamento = null, rimborso = false }) {
   $('dt').textContent = aperta.rimborso ? 'Rimborso' : spesa ? 'Modifica spesa' : pagamento ? 'Conferma pagamento' : 'Nuova spesa';
   $('imp').value = importo ? (importo / 100).toFixed(2).replace('.', ',') : '';
   $('des').value = spesa?.descrizione || pagamento?.negozio || '';
+  $('not').value = spesa?.note || '';
   $('dat').value = partenza.data || iso(new Date());
-  for (const id of ['ldes', 'cate', 'fre', 'fdiv']) $(id).hidden = aperta.rimborso;
+  for (const id of ['ldes', 'lcat', 'fdiv', 'lnot']) $(id).hidden = aperta.rimborso;
   $('del').hidden = !spesa;
   $('err').hidden = true;
   $('gia').innerHTML = [...new Set(soloSpese(ordinate()).map((e) => e.descrizione).filter(Boolean))].slice(0, 200)
@@ -351,27 +361,55 @@ function apriScheda({ spesa = null, pagamento = null, rimborso = false }) {
   const prima = D.categorie[0] || { macro: 'Altro', categoria: 'Varie' };
   const [macro, categoria] = spesa ? [spesa.macro, spesa.categoria]
     : simile ? [simile.macro, simile.categoria] : frequenti[0] || [prima.macro, prima.categoria];
-  $('fre').innerHTML = frequenti.map((c) => `<button type="button" data-freq="${esc(JSON.stringify(c))}">${esc(c[1])}</button>`).join('');
+  $('fre').innerHTML = frequenti.map((c) => `<button type="button" data-freq="${esc(JSON.stringify(c))}">${esc(c[1] || c[0])}</button>`).join('');
+  $('ffre').hidden = aperta.rimborso || !frequenti.length;
   scegliCategoria(macro, categoria);
   disegnaScheda();
-  $('dlg').showModal();
-  $('imp').focus();
+  apriPagina();
+  // Aprendo una spesa già scritta la tastiera coprirebbe metà pagina senza motivo.
+  if (!spesa && !(pagamento?.importo)) $('imp').focus();
   if (rimborso) $('imp').select();
+}
+
+function apriPagina() {
+  if (!$('scheda').hidden) return;
+  aperta.scorrimento = scrollY;
+  $('scheda').hidden = false;
+  document.body.classList.add('inscheda');
+  $('msg').hidden = true;
+  // Una voce nella cronologia, così il tasto Indietro del browser chiude la pagina e non l'app.
+  history.pushState({ scheda: true }, '');
+  scrollTo(0, 0);
+}
+
+function chiudiPagina() {
+  if ($('scheda').hidden) return;
+  $('scheda').hidden = true;
+  document.body.classList.remove('inscheda');
+  scrollTo(0, aperta.scorrimento);
+  if (history.state?.scheda) history.back();
 }
 
 /** Una categoria eliminata resta selezionabile nella spesa che la usa. */
 function scegliCategoria(macro, categoria) {
-  const mappa = new Map(gruppi(D.categorie));
-  const macros = [...mappa.keys()];
-  const voci = mappa.get(macro) || [];
-  $('mac').innerHTML = opzioni(mappa.has(macro) ? macros : [...macros, macro], macro);
-  $('cat').innerHTML = opzioni(voci.includes(categoria) || categoria === undefined ? voci : [...voci, categoria], categoria);
-  segnaFrequenti();
+  const elenco = gruppi(D.categorie);
+  let voci = elenco.find(([m]) => m === macro)?.[1];
+  if (!voci) elenco.push([macro, voci = []]);
+  if (categoria && !voci.includes(categoria)) voci.push(categoria);
+  const scelta = JSON.stringify([macro, categoria]);
+  const voce = (m, c, testo) => {
+    const valore = JSON.stringify([m, c]);
+    return `<option value="${esc(valore)}"${valore === scelta ? ' selected' : ''}>${esc(testo)}</option>`;
+  };
+  $('cat').innerHTML = elenco.map(([m, cc]) =>
+    `<optgroup label="${esc(m)}">${voce(m, '', `${m}, in generale`)}${cc.map((c) => voce(m, c, c)).join('')}</optgroup>`).join('');
+  segnaCategoria();
 }
 
-function segnaFrequenti() {
-  const scelta = JSON.stringify([$('mac').value, $('cat').value]);
-  for (const b of $('fre').children) b.setAttribute('aria-pressed', b.dataset.freq === scelta);
+function segnaCategoria() {
+  const [macro, categoria] = JSON.parse($('cat').value);
+  $('tcat').textContent = categoria ? `Categoria, in ${macro}` : 'Categoria';
+  for (const b of $('fre').children) b.setAttribute('aria-pressed', b.dataset.freq === $('cat').value);
 }
 
 function disegnaScheda() {
@@ -413,23 +451,24 @@ async function salvaScheda(e) {
   // Le quote scritte a mano nel foglio valgono solo per il loro importo.
   if (F.per === null && importo !== spesa.importo) F.per = daMioPunto(D.percentoPredefinito, D.io);
   const percento = rimborso ? (F.chi === 0 ? 0 : 100) : F.per === null ? null : daMioPunto(F.per, D.io);
+  const [macro, categoria] = JSON.parse($('cat').value);
   const nuova = {
     id: spesa?.id || crypto.randomUUID(),
     data: $('dat').value,
     descrizione: rimborso ? spesa?.descrizione || 'Rimborso' : $('des').value.trim(),
-    macro: rimborso ? spesa?.macro || 'Altro' : $('mac').value,
-    categoria: rimborso ? spesa?.categoria || 'Rimborso' : $('cat').value,
+    macro: rimborso ? spesa?.macro || 'Altro' : macro,
+    categoria: rimborso ? spesa?.categoria || 'Rimborso' : categoria,
     importo,
     pagatoDa: F.chi,
     percento,
     quote: percento === null ? spesa.quote : dividi(importo, percento),
     genere: rimborso ? 'rimborso' : 'spesa',
-    note: spesa?.note || '',
+    note: $('not').value.trim(),
   };
   const operazioni = [{ tipo: 'salva', spesa: nuova }];
   if (pagamento) operazioni.push({ tipo: 'pagamento', id: pagamento.id, stato: 'confermato' });
-  // La scheda si chiude solo quando la spesa è al sicuro sul dispositivo; un doppio tocco non la ripete.
-  const pulsante = $('f').querySelector('.pri');
+  // La pagina si chiude solo quando la spesa è al sicuro sul dispositivo; un doppio tocco non la ripete.
+  const pulsante = $('scheda').querySelector('.pri');
   pulsante.disabled = true;
   try {
     await archivio.modifica(operazioni);
@@ -440,7 +479,7 @@ async function salvaScheda(e) {
   } finally {
     pulsante.disabled = false;
   }
-  $('dlg').close();
+  chiudiPagina();
   messaggio(rimborso ? 'Rimborso salvato' : 'Spesa salvata');
 }
 
@@ -577,17 +616,17 @@ document.addEventListener('change', ({ target }) => {
 document.addEventListener('toggle', (e) => { if (e.target.id === 'saldo') vista.saldoAperto = e.target.open; }, true);
 
 $('stato').onclick = () => archivio.sincronizza();
-$('f').onsubmit = salvaScheda;
-$('ann').onclick = () => $('dlg').close();
+$('scheda').onsubmit = salvaScheda;
+$('ann').onclick = chiudiPagina;
+addEventListener('popstate', () => { if (!history.state?.scheda && !location.hash) chiudiPagina(); });
 $('del').onclick = async () => {
   const { id } = aperta.spesa;
-  $('dlg').close();
+  chiudiPagina();
   messaggio('Spesa eliminata', await archivio.modifica([{ tipo: 'elimina', id }], true));
 };
 $('imp').oninput = disegnaQuote;
 $('per').oninput = () => { F.per = Number($('per').value); disegnaQuote(); };
-$('mac').onchange = () => { F.toccata = true; scegliCategoria($('mac').value); };
-$('cat').onchange = () => { F.toccata = true; segnaFrequenti(); };
+$('cat').onchange = () => { F.toccata = true; segnaCategoria(); };
 $('des').oninput = () => {
   // Una descrizione già usata propone la sua categoria e la sua divisione, se non sono già state scelte.
   if (aperta.spesa || F.toccata) return;
@@ -616,6 +655,7 @@ $('fs').onsubmit = (e) => {
 window.tornaIndietro = () => {
   const scheda = document.querySelector('dialog[open]');
   if (scheda) scheda.close();
+  else if (!$('scheda').hidden) chiudiPagina();
   else if (archivio.collegato() && vista.pagina !== 'casa') vai('casa');
   else return false;
   return true;
@@ -638,10 +678,10 @@ function aggiorna() {
 function leggiHash() {
   const codice = codiceIn(location.hash);
   const nuova = location.hash === '#nuova';
-  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  if (location.hash || history.state?.scheda && $('scheda').hidden) history.replaceState($('scheda').hidden ? null : { scheda: true }, '', location.pathname + location.search);
   if (codice && !archivio.collegato()) paginaCollega(codice);
   else if (codice) messaggio('Questo dispositivo è già collegato. Per cambiarlo, prima scollegalo da Impostazioni.');
-  if (nuova && archivio.collegato() && !$('dlg').open) apriScheda({});
+  if (nuova && archivio.collegato() && $('scheda').hidden) apriScheda({});
 }
 
 await archivio.apri(aggiorna);
