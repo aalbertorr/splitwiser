@@ -72,7 +72,9 @@ public class MainActivity extends Activity {
             return bordi.consumeSystemWindowInsets();
         });
         setContentView(tutto);
-        if (web != null) web.loadUrl(NUOVA.equals(getIntent().getAction()) ? PAGINA + "#nuova" : PAGINA);
+        // Se Android ricrea la schermata, la scorciatoia è già stata usata.
+        boolean nuova = stato == null && NUOVA.equals(getIntent().getAction());
+        if (web != null) web.loadUrl(nuova ? PAGINA + "#nuova" : PAGINA);
     }
 
     // La pagina è solo quella dell'APK e la sua Content-Security-Policy vieta script e cornici di altri.

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test prove-web/modello.test.mjs prove-web/app.test.mjs"
+    "test": "node --test prove-web/modello.test.mjs prove-web/app.test.mjs prove-web/casi.test.mjs"
   },
   "devDependencies": {
     "playwright": "1.63.0"

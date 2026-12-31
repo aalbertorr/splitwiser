@@ -330,6 +330,7 @@ function salvaSpesa_(spesa, tabella, persone) {
 function elencoSpese_(tabella, persone, daCorreggere) {
   const elenco = [];
   const categorie = leggiCategorie_();
+  const visti = new Set();
   tabella.righe.forEach((riga, i) => {
     if (riga.every((cella) => cella === '')) return;
     if (riga[S.eliminato] === 'sì') return;
@@ -356,7 +357,10 @@ function elencoSpese_(tabella, persone, daCorreggere) {
     }
 
     const completa = riga.slice();
-    completa[S.id] = String(riga[S.id]) || Utilities.getUuid();
+    // Una riga copiata a mano porta con sé l'ID dell'originale: ne serve uno nuovo.
+    completa[S.id] = String(riga[S.id]);
+    if (!completa[S.id] || visti.has(completa[S.id])) completa[S.id] = Utilities.getUuid();
+    visti.add(completa[S.id]);
     completa[S.data] = data;
     completa[S.macro] = String(riga[S.macro]).trim() || macroDi_(riga[S.categoria], categorie);
     completa[S.importo] = importo / 100;
