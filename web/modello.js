@@ -22,7 +22,7 @@ export function dividi(centesimi, percento) {
 
 /** Legge "12,50", "12.50", "1.234,56" o "1234"; restituisce i centesimi, o 0 se non è un importo. */
 export function leggiImporto(testo) {
-  const pulito = String(testo).replace(/[€\s\u00a0]/g, '');
+  const pulito = String(testo).replace(/\s/g, '').replace(/^€|€$/g, '');
   if (!/^\d[\d.,]*$/.test(pulito)) return 0;
   const ultimo = Math.max(pulito.lastIndexOf(','), pulito.lastIndexOf('.'));
   const decimali = ultimo < 0 ? 0 : pulito.length - ultimo - 1;

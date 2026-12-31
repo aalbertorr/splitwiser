@@ -43,6 +43,7 @@ function divisione(e) {
   return `${p}% tu, ${100 - p}% ${altro()}`;
 }
 
+const ALTRA_VALUTA = /[$£]|\b(USD|GBP|CHF)\b/i;
 const haPagato = (persona) => (persona === D.io ? 'hai pagato tu' : `ha pagato ${D.persone[persona]}`);
 
 function rigaSpesa(e) {
@@ -89,7 +90,8 @@ function paginaCasa() {
   const pagamenti = D.pagamenti.map((p) => {
     const persona = D.persone.indexOf(p.persona);
     return `<div class="pay">${icona('Altro')}<div class="t"><b>${esc(p.negozio || 'Negozio non letto')}</b>
-      <div class="mut">${p.data ? giorno(p.data) : ''} · ${esc(persona < 0 ? p.persona : haPagato(persona))}${p.note ? `<br>${esc(p.note)}` : ''}</div></div>
+      <div class="mut">${p.data ? giorno(p.data) : ''} · ${esc(persona < 0 ? p.persona : haPagato(persona))}${p.note ? `<br>${esc(p.note)}` : ''}${
+        ALTRA_VALUTA.test(p.testo) ? '<br>In un\'altra valuta: scrivi tu l\'importo in euro' : ''}</div></div>
       <span class="n">${p.importo ? eur(p.importo) : 'Importo?'}</span>
       <button class="pri" data-conferma="${esc(p.id)}">Dividi</button><button data-scarta="${esc(p.id)}">Scarta</button></div>`;
   }).join('');
@@ -104,12 +106,23 @@ function paginaSpese() {
     ? `<div class="avv">Nel foglio ${D.daCorreggere.length === 1 ? 'c\'è una riga che non si riesce' : 'ci sono righe che non si riescono'} a leggere: ${
       D.daCorreggere.map((r) => `riga ${Number(r.riga)}${r.descrizione ? ` (${esc(r.descrizione)})` : ''}`).join(', ')}. Controlla data, importo e chi ha pagato.</div>`
     : '';
+  // Anche le categorie eliminate, finché qualche spesa le usa ancora.
+  const voci = new Map(gruppi(D.categorie).map(([m, cc]) => [m, new Set(cc)]));
+  for (const { macro, categoria } of soloSpese(D.spese)) {
+    if (!voci.has(macro)) voci.set(macro, new Set());
+    if (categoria) voci.get(macro).add(categoria);
+  }
+  // Una categoria può sparire mentre è scelta, per esempio se l'altra persona la rinomina.
+  if (vista.filtro) {
+    const [m, c] = JSON.parse(vista.filtro);
+    if (!voci.has(m) || (c && !voci.get(m).has(c))) vista.filtro = '';
+  }
   const voce = (valore, testo) => `<option value="${esc(valore)}"${valore === vista.filtro ? ' selected' : ''}>${esc(testo)}</option>`;
   return `${errori}<h2 class="head">Tutte le spese</h2><div class="filt">
     <input id="cerca" type="search" placeholder="Cerca" aria-label="Cerca una spesa" value="${esc(vista.cerca)}">
-    <select id="filtro" aria-label="Categoria"><option value="">Tutte</option>${gruppi(D.categorie).map(([m, cc]) =>
+    <select id="filtro" aria-label="Categoria"><option value="">Tutte</option>${[...voci].map(([m, cc]) =>
       `<optgroup label="${esc(m)}">${voce(JSON.stringify([m]), `Tutto ${m}`)}${
-        cc.map((c) => voce(JSON.stringify([m, c]), c)).join('')}</optgroup>`).join('')}</select></div><div id="lista"></div>`;
+        [...cc].map((c) => voce(JSON.stringify([m, c]), c)).join('')}</optgroup>`).join('')}</select></div><div id="lista"></div>`;
 }
 
 function disegnaLista() {
@@ -363,6 +376,7 @@ function apriScheda({ spesa = null, pagamento = null, rimborso = false }) {
     : simile ? [simile.macro, simile.categoria] : frequenti[0] || [prima.macro, prima.categoria];
   $('fre').innerHTML = frequenti.map((c) => `<button type="button" data-freq="${esc(JSON.stringify(c))}">${esc(c[1] || c[0])}</button>`).join('');
   $('ffre').hidden = aperta.rimborso || !frequenti.length;
+  aperta.partenza = { macro, categoria, per: F.per, altra: F.altra };
   scegliCategoria(macro, categoria);
   disegnaScheda();
   apriPagina();
@@ -416,7 +430,7 @@ function disegnaScheda() {
   $('chi').innerHTML = [D.io, 1 - D.io].map((p) =>
     `<button type="button" data-chi="${p}" aria-pressed="${F.chi === p}">${esc(chi(p))}</button>`).join('');
   const scelte = [['100', 'Solo tu'], ['0', `Solo ${altro()}`], ['50', '50/50'], ['x', 'Altro %']];
-  if (F.per === null) scelte.push(['fisse', 'Quote del foglio']);
+  if (aperta.spesa?.percento === null) scelte.push(['fisse', 'Quote del foglio']);
   const attiva = F.per === null ? 'fisse' : F.altra ? 'x' : String(F.per);
   $('div').innerHTML = scelte.map(([k, t]) =>
     `<button type="button" data-div="${k}" aria-pressed="${k === attiva}">${esc(t)}</button>`).join('');
@@ -425,10 +439,14 @@ function disegnaScheda() {
   disegnaQuote();
 }
 
+/** Le quote scritte a mano nel foglio valgono solo per il loro importo: se cambia, si usa la divisione predefinita. */
+const perScelto = (importo) => (F.per === null && importo !== aperta.spesa.importo
+  ? daMioPunto(D.percentoPredefinito, D.io) : F.per);
+
 function quoteScheda() {
   const importo = leggiImporto($('imp').value);
-  if (F.per === null) return aperta.spesa.quote;
-  return dividi(importo, daMioPunto(F.per, D.io));
+  const per = perScelto(importo);
+  return per === null ? aperta.spesa.quote : dividi(importo, daMioPunto(per, D.io));
 }
 
 function disegnaQuote() {
@@ -448,12 +466,12 @@ async function salvaScheda(e) {
     return;
   }
   const { spesa, pagamento, rimborso } = aperta;
-  // Le quote scritte a mano nel foglio valgono solo per il loro importo.
-  if (F.per === null && importo !== spesa.importo) F.per = daMioPunto(D.percentoPredefinito, D.io);
-  const percento = rimborso ? (F.chi === 0 ? 0 : 100) : F.per === null ? null : daMioPunto(F.per, D.io);
+  const per = perScelto(importo);
+  const percento = rimborso ? (F.chi === 0 ? 0 : 100) : per === null ? null : daMioPunto(per, D.io);
   const [macro, categoria] = JSON.parse($('cat').value);
   const nuova = {
-    id: spesa?.id || crypto.randomUUID(),
+    // Se entrambi confermano lo stesso pagamento, la spesa resta una sola.
+    id: spesa?.id || pagamento?.id || crypto.randomUUID(),
     data: $('dat').value,
     descrizione: rimborso ? spesa?.descrizione || 'Rimborso' : $('des').value.trim(),
     macro: rimborso ? spesa?.macro || 'Altro' : macro,
@@ -562,6 +580,7 @@ const AZIONI = {
   chi: (v) => { F.chi = Number(v); disegnaScheda(); },
   div: (v) => {
     F.toccata = true;
+    if (v === 'x' && F.altra) return;
     F.altra = v === 'x';
     if (v === 'fisse') F.per = null;
     else if (v !== 'x') F.per = Number(v);
@@ -618,27 +637,33 @@ document.addEventListener('toggle', (e) => { if (e.target.id === 'saldo') vista.
 $('stato').onclick = () => archivio.sincronizza();
 $('scheda').onsubmit = salvaScheda;
 $('ann').onclick = chiudiPagina;
-addEventListener('popstate', () => { if (!history.state?.scheda && !location.hash) chiudiPagina(); });
+addEventListener('popstate', () => {
+  if (!history.state?.scheda) {
+    if (!location.hash) chiudiPagina();
+  } else if ($('scheda').hidden) {
+    // Il tasto Avanti riporta alla voce di una pagina già chiusa: da qui in poi non vale più.
+    history.replaceState(null, '');
+  }
+});
 $('del').onclick = async () => {
   const { id } = aperta.spesa;
   chiudiPagina();
   messaggio('Spesa eliminata', await archivio.modifica([{ tipo: 'elimina', id }], true));
 };
 $('imp').oninput = disegnaQuote;
-$('per').oninput = () => { F.per = Number($('per').value); disegnaQuote(); };
+$('per').oninput = () => { F.toccata = true; F.per = Number($('per').value); disegnaQuote(); };
 $('cat').onchange = () => { F.toccata = true; segnaCategoria(); };
 $('des').oninput = () => {
   // Una descrizione già usata propone la sua categoria e la sua divisione, se non sono già state scelte.
-  if (aperta.spesa || F.toccata) return;
+  if (aperta.spesa || F.toccata || aperta.rimborso) return;
   const simile = spesaSimile(D.spese, $('des').value);
-  if (!simile) return;
-  scegliCategoria(simile.macro, simile.categoria);
-  const mio = mioPercento(simile);
-  if (mio !== null) {
-    F.per = mio;
-    F.altra = ![0, 50, 100].includes(mio);
-    disegnaScheda();
-  }
+  // Continuando a scrivere la descrizione può non essere più quella: "Bar", poi "Barbiere".
+  const { macro, categoria, per, altra } = aperta.partenza;
+  scegliCategoria(simile?.macro ?? macro, simile?.categoria ?? categoria);
+  const mio = simile ? mioPercento(simile) : null;
+  F.per = mio ?? per;
+  F.altra = mio === null ? altra : ![0, 50, 100].includes(mio);
+  disegnaScheda();
 };
 $('fcat').onsubmit = salvaCategoria;
 $('ca').onclick = () => $('dc').close();

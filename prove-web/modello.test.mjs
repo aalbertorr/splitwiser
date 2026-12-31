@@ -8,7 +8,7 @@ const spesa = (id, data, importo, pagatoDa, percento, altro = {}) => ({
 });
 
 test('legge gli importi scritti in modi diversi', () => {
-  const casi = { '12,50': 1250, '12.5': 1250, '1.234,56': 123456, '1.200': 120000, '7': 700, '3 €': 300, '': 0, 'abc': 0, '-5': 0, '0': 0, '0,00': 0, '12,3,4': 12340 };
+  const casi = { '12,50': 1250, '12.5': 1250, '1.234,56': 123456, '1.200': 120000, '7': 700, '3 €': 300, '': 0, 'abc': 0, '-5': 0, '0': 0, '0,00': 0, '10€50': 0, '€ 1.200,5': 120050, '12,3,4': 12340 };
   for (const [testo, atteso] of Object.entries(casi)) assert.equal(leggiImporto(testo), atteso, testo);
 });
 
